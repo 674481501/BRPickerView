@@ -397,6 +397,8 @@
                 UIView *selectRowView = (UIView *)obj;
                 // 中间选中行的背景颜色
                 selectRowView.backgroundColor = self.selectRowColor;
+                selectRowView.layer.cornerRadius = 12;
+                selectRowView.clipsToBounds = YES;
             }
         }
     }
