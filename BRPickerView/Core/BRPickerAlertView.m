@@ -383,12 +383,7 @@
 
     CGFloat safeAvailableW = MAX(containerW - safe.left - safe.right, 0.0f);
     BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
-    BOOL isDuo = (isPad || safeAvailableW > 430.0f)
-    ? MIN(375.0f, safeAvailableW)
-    : safeAvailableW;
-
-    // iPad、Duo 或横屏宽屏下固定最大 375，普通手机竖屏下铺满可用宽度
-    CGFloat alertW = (isPad || isDuo || safeAvailableW > 430.0f)
+    CGFloat alertW = (isPad || safeAvailableW > 430.0f)
                    ? MIN(375.0f, safeAvailableW)
                    : safeAvailableW;
 
