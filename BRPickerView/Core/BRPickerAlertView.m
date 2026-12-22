@@ -71,37 +71,71 @@
 }
 
 #pragma mark - 适配横屏安全区域，更新子视图布局
-- (void)layoutSubviews {
+-(void)layoutSubviews {
     [super layoutSubviews];
-    if (_cancelBtn || _doneBtn) {
-        if (@available(iOS 11.0, *)) {
-            UIEdgeInsets safeInsets = self.safeAreaInsets;
-            if (_cancelBtn) {
-                CGRect cancelBtnFrame = self.pickerStyle.cancelBtnFrame;
-                if (cancelBtnFrame.origin.x < MIN(self.bounds.size.width / 2, self.bounds.size.height / 2)) {
-                    cancelBtnFrame.origin.x += safeInsets.left;
-                } else {
-                    cancelBtnFrame.origin.x = self.bounds.size.width - cancelBtnFrame.size.width - safeInsets.right - self.cancelBtnMargin;
-                }
-                self.cancelBtn.frame = cancelBtnFrame;
-            }
-            if (_doneBtn) {
-                CGRect doneBtnFrame = self.pickerStyle.doneBtnFrame;
-                if (doneBtnFrame.origin.x < MIN(self.bounds.size.width / 2, self.bounds.size.height / 2)) {
-                    doneBtnFrame.origin.x += safeInsets.left;
-                } else {
-                    doneBtnFrame.origin.x = self.bounds.size.width - doneBtnFrame.size.width - safeInsets.right - self.doneBtnMargin;
-                }
-                self.doneBtn.frame = doneBtnFrame;
-            }
+    if (!_alertView || !_alertView.superview) return;
+
+    // 1. 更新 _alertView 居中和宽度（iPad / Duo / 宽屏限制 375）
+    CGFloat height = CGRectGetHeight(_alertView.bounds);
+    if (height > 0) {
+        CGRect targetFrame = [self br_targetAlertFrameWithHeight:height];
+        if (CGRectGetMinY(_alertView.frame) >= CGRectGetHeight(self.bounds) - 1.0f) {
+            targetFrame.origin.y = CGRectGetHeight(self.bounds);
+        }
+        if (!CGRectEqualToRect(_alertView.frame, targetFrame)) {
+            _alertView.frame = targetFrame;
+        }
+    }
+
+    // 2. 同步 _alertView 内部所有直接子视图宽度（涵盖 titleBarView、UIPickerView、UIDatePicker、header/footer）
+    CGFloat alertW = CGRectGetWidth(_alertView.bounds);
+    for (UIView *subView in _alertView.subviews) {
+        if (CGRectGetWidth(subView.frame) != alertW) {
+            CGRect subFrame = subView.frame;
+            subFrame.size.width = alertW;
+            subFrame.origin.x = 0;
+            subView.frame = subFrame;
         }
     }
     
-    if (_alertView && self.pickerStyle.topCornerRadius > 0) {
-        // 设置顶部圆角
-        [BRPickerStyle br_setView:_alertView roundingCorners:UIRectCornerTopLeft | UIRectCornerTopRight withRadius:self.pickerStyle.topCornerRadius];
+    // 3. 按钮基准改为 alertW（去除重复叠加的 safeInsets）
+    if (_cancelBtn || _doneBtn) {
+        CGFloat halfAlertW = alertW * 0.5f;
+        if (_cancelBtn) {
+            CGRect cancelBtnFrame = self.pickerStyle.cancelBtnFrame;
+            if (cancelBtnFrame.origin.x >= halfAlertW) {
+                cancelBtnFrame.origin.x = alertW - cancelBtnFrame.size.width - self.cancelBtnMargin;
+            }
+            self.cancelBtn.frame = cancelBtnFrame;
+        }
+        if (_doneBtn) {
+            CGRect doneBtnFrame = self.pickerStyle.doneBtnFrame;
+            if (doneBtnFrame.origin.x >= halfAlertW) {
+                doneBtnFrame.origin.x = alertW - doneBtnFrame.size.width - self.doneBtnMargin;
+            }
+            self.doneBtn.frame = doneBtnFrame;
+        }
+    }
+
+    // 4. 标题居中
+    if (self.titleLabel) {
+        CGFloat leftMargin = _cancelBtn ? CGRectGetMaxX(_cancelBtn.frame) + 8.0f : 16.0f;
+        CGFloat rightMargin = _doneBtn ? (alertW - CGRectGetMinX(_doneBtn.frame)) + 8.0f : 16.0f;
+        CGRect titleFrame = self.titleLabel.frame;
+        titleFrame.origin.x = leftMargin;
+        titleFrame.size.width = MAX(alertW - leftMargin - rightMargin, 0.0f);
+        self.titleLabel.frame = titleFrame;
+    }
+
+    // 5. 刷新顶部圆角
+    if (self.pickerStyle.topCornerRadius > 0) {
+        [BRPickerStyle br_setView:_alertView
+                  roundingCorners:UIRectCornerTopLeft | UIRectCornerTopRight
+                       withRadius:self.pickerStyle.topCornerRadius];
     }
 }
+
+
 
 #pragma mark - 蒙层视图
 - (UIView *)maskBgView {
@@ -284,24 +318,10 @@
         [view addSubview:self];
     } else {
         [self initUI];
-        
-        if (self.pickerHeaderView) {
-            CGRect rect = self.pickerHeaderView.frame;
-            CGFloat titleBarHeight = self.pickerStyle.hiddenTitleBarView ? 0 : self.pickerStyle.titleBarHeight;
-            self.pickerHeaderView.frame = CGRectMake(0, titleBarHeight, self.alertView.bounds.size.width, rect.size.height);
-            self.pickerHeaderView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-            [self.alertView addSubview:self.pickerHeaderView];
-        }
-        if (self.pickerFooterView) {
-            CGRect rect = self.pickerFooterView.frame;
-            self.pickerFooterView.frame = CGRectMake(0, self.alertView.bounds.size.height - self.pickerStyle.paddingBottom - rect.size.height, self.alertView.bounds.size.width, rect.size.height);
-            self.pickerFooterView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-            [self.alertView addSubview:self.pickerFooterView];
-        }
-    
         [self.keyView addSubview:self];
-        
-        // iOS16：重新设置 alertView 高度（解决懒加载设置frame不生效问题）
+        self.frame = self.keyView.bounds;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+
         CGFloat accessoryViewHeight = 0;
         if (self.pickerHeaderView) {
             accessoryViewHeight += self.pickerHeaderView.bounds.size.height;
@@ -310,13 +330,30 @@
             accessoryViewHeight += self.pickerFooterView.bounds.size.height;
         }
         CGFloat height = self.pickerStyle.titleBarHeight + self.pickerStyle.pickerHeight + self.pickerStyle.paddingBottom + accessoryViewHeight;
-        self.alertView.frame = CGRectMake(0, self.keyView.bounds.size.height - height, self.keyView.bounds.size.width, height);
-        
-        // 动画前初始位置
-        CGRect rect = self.alertView.frame;
-        rect.origin.y = self.bounds.size.height;
-        self.alertView.frame = rect;
-        // 弹出动画
+
+        // 1. 先按 375 居中算出目标 frame，确保后续 header/footer 和子控件拿到的是 375 宽度
+        CGRect targetFrame = [self br_targetAlertFrameWithHeight:height];
+
+        if (self.pickerHeaderView) {
+            CGRect rect = self.pickerHeaderView.frame;
+            CGFloat titleBarHeight = self.pickerStyle.hiddenTitleBarView ? 0 : self.pickerStyle.titleBarHeight;
+            self.pickerHeaderView.frame = CGRectMake(0, titleBarHeight, targetFrame.size.width, rect.size.height);
+            self.pickerHeaderView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+            [self.alertView addSubview:self.pickerHeaderView];
+        }
+        if (self.pickerFooterView) {
+            CGRect rect = self.pickerFooterView.frame;
+            self.pickerFooterView.frame = CGRectMake(0, height - self.pickerStyle.paddingBottom - rect.size.height, targetFrame.size.width, rect.size.height);
+            self.pickerFooterView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+            [self.alertView addSubview:self.pickerFooterView];
+        }
+
+        // 2. 动画前初始位置（保持居中后的 targetFrame.origin.x，仅 y 在屏幕底部外）
+        CGRect startFrame = targetFrame;
+        startFrame.origin.y = CGRectGetHeight(self.bounds);
+        self.alertView.frame = startFrame;
+
+        // 3. 弹出动画
         if (!self.pickerStyle.hiddenMaskView) {
             self.maskBgView.alpha = 0;
         }
@@ -324,12 +361,40 @@
             if (!self.pickerStyle.hiddenMaskView) {
                 self.maskBgView.alpha = 1;
             }
-            CGFloat alertViewHeight = self.alertView.bounds.size.height;
-            CGRect rect = self.alertView.frame;
-            rect.origin.y -= alertViewHeight;
-            self.alertView.frame = rect;
+            self.alertView.frame = targetFrame;
         }];
     }
+
+}
+// 计算 alertView 最终显示状态的 frame（扣除左右安全区，iPad / Duo / 宽屏限制 375 居中）
+- (CGRect)br_targetAlertFrameWithHeight:(CGFloat)height {
+    CGFloat containerW = CGRectGetWidth(self.bounds);
+    CGFloat containerH = CGRectGetHeight(self.bounds);
+    if (containerW <= 0 || containerH <= 0) {
+        containerW = CGRectGetWidth(self.keyView.bounds);
+        containerH = CGRectGetHeight(self.keyView.bounds);
+    }
+
+    UIEdgeInsets safe = UIEdgeInsetsZero;
+    if (@available(iOS 11.0, *)) {
+        UIView *safeSource = self.window ?: (self.keyView ?: self);
+        safe = safeSource.safeAreaInsets;
+    }
+
+    CGFloat safeAvailableW = MAX(containerW - safe.left - safe.right, 0.0f);
+    BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
+    BOOL isDuo = (isPad || safeAvailableW > 430.0f)
+    ? MIN(375.0f, safeAvailableW)
+    : safeAvailableW;
+
+    // iPad、Duo 或横屏宽屏下固定最大 375，普通手机竖屏下铺满可用宽度
+    CGFloat alertW = (isPad || isDuo || safeAvailableW > 430.0f)
+                   ? MIN(375.0f, safeAvailableW)
+                   : safeAvailableW;
+
+    CGFloat alertX = safe.left + (safeAvailableW - alertW) * 0.5f;
+    CGFloat alertY = containerH - height;
+    return CGRectMake(alertX, alertY, alertW, height);
 }
 
 #pragma mark - 移除视图方法
